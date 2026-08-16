@@ -1,0 +1,132 @@
+import { Response, NextFunction } from 'express';
+import { AuthRequest } from '../types';
+import prisma from '../config/database';
+import { asyncHandler } from '../utils/asyncHandler';
+import { sendSuccess, sendError } from '../utils/response';
+import { ConflictError, NotFoundError, ForbiddenError } from '../utils/errors';
+import { notificationService } from '../services/notification.service';
+import { NotificationType } from '@prisma/client';
+
+async function actorDisplayName(userId: string): Promise<string> {
+  const actor = await prisma.user.findUnique({ where: { id: userId }, select: { profile: { select: { username: true, displayName: true } } } });
+  return actor?.profile?.displayName || actor?.profile?.username || 'Someone';
+}
+
+export class FriendController {
+  sendRequest = asyncHandler(async (req: AuthRequest, res: Response) => {
+    const { userId } = req.body;
+    if (userId === req.user!.userId) {
+      return sendError(res, 400, 'Cannot send friend request to yourself');
+    }
+    const existing = await prisma.friendRequest.findFirst({
+      where: {
+        OR: [
+          { senderId: req.user!.userId, receiverId: userId },
+          { senderId: userId, receiverId: req.user!.userId },
+        ],
+      },
+    });
+    if (existing) throw new ConflictError('Friend request already exists');
+
+    const receiver = await prisma.user.findUnique({ where: { id: userId }, select: { profile: { select: { autoAcceptFriendRequests: true } } } });
+    const autoAccept = receiver?.profile?.autoAcceptFriendRequests ?? false;
+
+    const request = await prisma.friendRequest.create({
+      data: { senderId: req.user!.userId, receiverId: userId, status: autoAccept ? 'ACCEPTED' : 'PENDING' },
+    });
+
+    if (autoAccept) {
+      await notificationService.create({
+        userId: req.user!.userId,
+        type: NotificationType.FRIEND_ACCEPTED,
+        title: 'Friend request accepted',
+        message: 'Your friend request was auto-accepted!',
+        link: '/friends',
+      });
+    } else {
+      const senderName = await actorDisplayName(req.user!.userId);
+      await notificationService.create({
+        userId,
+        type: NotificationType.FRIEND_REQUEST,
+        title: 'New friend request',
+        message: `${senderName} sent you a friend request`,
+        link: '/friends',
+      });
+    }
+    sendSuccess(res, request, autoAccept ? 'Friend added' : 'Friend request sent', 201);
+  });
+
+  acceptRequest = asyncHandler(async (req: AuthRequest, res: Response) => {
+    const request = await prisma.friendRequest.findUnique({ where: { id: req.params.id } });
+    if (!request) throw new NotFoundError('Friend request');
+    if (request.receiverId !== req.user!.userId) throw new ForbiddenError('Not authorized to accept this request');
+    const updated = await prisma.friendRequest.update({
+      where: { id: req.params.id },
+      data: { status: 'ACCEPTED' },
+    });
+    const receiverName = await actorDisplayName(req.user!.userId);
+    await notificationService.create({
+      userId: request.senderId,
+      type: NotificationType.FRIEND_ACCEPTED,
+      title: 'Friend request accepted',
+      message: `${receiverName} accepted your friend request`,
+      link: '/friends',
+    });
+    sendSuccess(res, updated, 'Friend request accepted');
+  });
+
+  rejectRequest = asyncHandler(async (req: AuthRequest, res: Response) => {
+    const request = await prisma.friendRequest.findUnique({ where: { id: req.params.id } });
+    if (!request) throw new NotFoundError('Friend request');
+    if (request.receiverId !== req.user!.userId) throw new ForbiddenError('Not authorized to reject this request');
+    await prisma.friendRequest.update({
+      where: { id: req.params.id },
+      data: { status: 'DECLINED' },
+    });
+    sendSuccess(res, null, 'Request rejected');
+  });
+
+  removeFriend = asyncHandler(async (req: AuthRequest, res: Response) => {
+    const { userId } = req.body;
+    await prisma.friendRequest.deleteMany({
+      where: {
+        OR: [
+          { senderId: req.user!.userId, receiverId: userId },
+          { senderId: userId, receiverId: req.user!.userId },
+        ],
+        status: 'ACCEPTED',
+      },
+    });
+    sendSuccess(res, null, 'Friend removed');
+  });
+
+  listFriends = asyncHandler(async (req: AuthRequest, res: Response) => {
+    const targetUserId = (req.query.userId as string) || req.user!.userId;
+    const [sent, received] = await Promise.all([
+      prisma.friendRequest.findMany({
+        where: { senderId: targetUserId, status: 'ACCEPTED' },
+        include: {
+          receiver: { select: { id: true, presence: true, profile: true } },
+        },
+      }),
+      prisma.friendRequest.findMany({
+        where: { receiverId: targetUserId, status: 'ACCEPTED' },
+        include: {
+          sender: { select: { id: true, presence: true, profile: true } },
+        },
+      }),
+    ]);
+    const friends = [...sent.map((r: any) => r.receiver), ...received.map((r: any) => r.sender)];
+    sendSuccess(res, friends);
+  });
+
+  listRequests = asyncHandler(async (req: AuthRequest, res: Response) => {
+    const requests = await prisma.friendRequest.findMany({
+      where: { receiverId: req.user!.userId, status: 'PENDING' },
+      include: { sender: { select: { id: true, profile: { select: { username: true, avatar: true } } } } },
+    });
+    sendSuccess(res, requests);
+  });
+}
+
+export const friendController = new FriendController();

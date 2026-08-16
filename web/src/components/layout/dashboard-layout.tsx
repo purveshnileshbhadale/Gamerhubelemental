@@ -1,0 +1,188 @@
+'use client';
+import { ReactNode, useEffect, useState } from 'react';
+import { Navbar } from './navbar';
+import { Sidebar } from './sidebar';
+import { MobileBottomNav } from './mobile-bottom-nav';
+import { Footer } from './footer';
+import { ScrollControls } from './scroll-controls';
+import { LEGAL_ROUTES } from '@/config/legal';
+import { usePathname, useRouter } from 'next/navigation';
+import { useAuthStore } from '@/store/authStore';
+import { useAuth } from '@/hooks/useAuth';
+import { useAutoHideNav } from '@/hooks/useAutoHideNav';
+import { useScrollRestoration } from '@/hooks/useScrollRestoration';
+import toast from 'react-hot-toast';
+import { motion } from 'framer-motion';
+import { PanelHost } from './panel-host';
+import { useOverlayActive } from '@/store/overlayStore';
+
+export function DashboardLayout({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { user, isAuthenticated } = useAuthStore();
+
+  // Validate and refresh session silently in the background
+  useAuth();
+
+  const [hasHydrated, setHasHydrated] = useState(false);
+
+  // Instagram-style auto-hide for the top search bar & bottom nav on scroll.
+  const navHidden = useAutoHideNav();
+
+  // Remembers each route's scroll offset and restores it on revisit —
+  // including after a hard reload, which React state can't survive.
+  useScrollRestoration(pathname);
+
+  // True while any premium modal/drawer/panel is open — dims, blurs and slightly
+  // scales the app behind it so attention focuses on the active content.
+  const overlayActive = useOverlayActive();
+
+  useEffect(() => {
+    document.body.style.overflow = overlayActive ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [overlayActive]);
+
+  const isLanding = pathname === '/';
+  const isAuthOrLanding = pathname === '/' || pathname?.startsWith('/auth') || pathname?.startsWith('/auth/');
+  // Legal/documentation routes are public — never behind the auth guard, and
+  // rendered full-width (no sidebar/bottom nav) like the landing page.
+  const isLegalRoute = LEGAL_ROUTES.some((route) => pathname === route || pathname?.startsWith(`${route}/`));
+  const isPublicRoute = isAuthOrLanding || isLegalRoute;
+  const hideSidebar = isPublicRoute || pathname?.startsWith('/messages') || pathname?.startsWith('/search');
+  const hideBottomNav = isPublicRoute || pathname?.startsWith('/messages') || pathname?.startsWith('/search');
+  const isServerPage = pathname?.startsWith('/servers/');
+  const isMessages = pathname?.startsWith('/messages');
+  const isSearch = pathname?.startsWith('/search');
+  // Immersive full-screen experiences (chat, search) don't carry a footer.
+  const hideFooter = isMessages || isSearch;
+
+  useEffect(() => {
+    // Check if the auth store is already hydrated from localStorage
+    if (useAuthStore.persist.hasHydrated()) {
+      setHasHydrated(true);
+      return;
+    }
+
+    // Otherwise, listen for hydration completion
+    const unsubscribe = useAuthStore.persist.onFinishHydration(() => {
+      setHasHydrated(true);
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasHydrated) return;
+
+    // Guard 1: Redirect to login if unauthenticated and trying to access private page
+    if (!isAuthenticated && !isPublicRoute) {
+      router.push('/auth/login');
+      return;
+    }
+
+    // Guard 2: Redirect to feed if authenticated and trying to access landing/auth page
+    if (isAuthenticated && user && isAuthOrLanding && pathname !== '/auth/callback') {
+      router.push('/feed');
+      return;
+    }
+
+    // Guard 3: Redirect to profile settings if profile is incomplete
+    if (isAuthenticated && user) {
+      const isProfileIncomplete =
+        !user.profile ||
+        !user.profile.displayName?.trim();
+
+      const onSettingsPage = pathname === '/profile/settings';
+
+      if (isProfileIncomplete && !onSettingsPage && !isPublicRoute) {
+        toast('Gamer Passport incomplete. Please complete setup!', { id: 'setup-guard-toast' });
+        router.push('/profile/settings');
+      }
+    }
+  }, [hasHydrated, user, isAuthenticated, isPublicRoute, isAuthOrLanding, pathname, router]);
+
+  const isRedirectingAuthenticatedUser = isAuthenticated && !!user && isAuthOrLanding && pathname !== '/auth/callback';
+  const isRedirectingUnauthenticatedUser = !isAuthenticated && !isPublicRoute;
+
+  // Render a branded splash screen only until hydration completes for private routes to eliminate unauthenticated redirects or layout flashes.
+  // Public landing page (/) renders immediately on initial paint.
+  if ((!hasHydrated || isRedirectingAuthenticatedUser || isRedirectingUnauthenticatedUser) && !isLanding) {
+    return (
+      <div className="min-h-screen bg-[#05070E] flex items-center justify-center p-4">
+        <div className="flex flex-col items-center gap-4 text-center animate-fade-in">
+          <div className="w-16 h-16 rounded-2xl overflow-hidden border border-primary/20 shadow-xl relative shrink-0">
+            <img src="/logo.jpg" alt="GamerZ Hub" className="w-full h-full object-cover" loading="lazy" decoding="async" />
+          </div>
+          <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+            <div className="animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-primary"></div>
+            <span>Loading GamerZ Hub...</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Dedicated lightweight landing shell: zero dashboard navigation DOM/JS mounted on landing page
+  if (isLanding) {
+    return (
+      <div className="min-h-screen bg-[#030509] text-foreground overflow-x-hidden relative">
+        <main id="main-content" role="main" className="w-full min-h-screen">
+          {children}
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-background text-foreground overflow-x-hidden relative">
+      {/* Background Floating Cybernetic Artifact Glow */}
+      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden opacity-30">
+        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[550px] rounded-full bg-gradient-to-tr from-emerald-500/20 via-purple-600/20 to-transparent blur-[120px]" />
+      </div>
+
+      <header role="banner" className={isMessages || isSearch ? "hidden" : "block relative z-30"}>
+        <Navbar hidden={navHidden} />
+      </header>
+      
+      <div className={`w-full transition-[padding,transform] duration-300 ease-in-out relative z-10 ${overlayActive && !isMessages && !isSearch ? 'scale-[0.985]' : ''} ${!isLanding ? (isMessages || isSearch ? 'pt-0 pb-0' : (navHidden ? 'pt-0 pb-0' : 'pt-16 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0')) : ''}`}>
+        <div className={`w-full max-w-7xl mx-auto flex gap-3 lg:gap-4.5 ${isMessages || isSearch ? 'px-0 py-0' : 'px-2 sm:px-4 md:px-6 py-2.5 md:py-5'}`}>
+          {!hideSidebar && !isServerPage && !isMessages && (
+            <aside aria-label="Control Panel" className="hidden md:block shrink-0">
+              <Sidebar />
+            </aside>
+          )}
+          <main id="main-content" role="main" className="flex-1 min-w-0 max-w-full">
+            {isMessages || isSearch ? children : (
+              <motion.div
+                key={pathname}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25, ease: 'easeOut' }}
+              >
+                {children}
+              </motion.div>
+            )}
+          </main>
+        </div>
+        {!hideFooter && (
+          <div className="mt-10 md:mt-14">
+            <Footer />
+          </div>
+        )}
+      </div>
+      {!hideBottomNav && (
+        <nav aria-label="Mobile Navigation" className="block md:hidden">
+          <MobileBottomNav hidden={navHidden} />
+        </nav>
+      )}
+      {/* Progress bar + scroll-to-top FAB appear while the nav bars are auto-hidden */}
+      {!isAuthOrLanding && !isMessages && <ScrollControls hidden={navHidden} />}
+      {/* Premium overlay host: renders page-level features as panels */}
+      <PanelHost />
+    </div>
+  );
+}
