@@ -17,10 +17,12 @@ import {
   RefreshCw, Circle, Pointer, Laugh
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
+import api from '@/lib/api';
+import { CloudUpload } from 'lucide-react';
 
 type Clip = {
   id: string;
@@ -90,10 +92,31 @@ export default function StudioPage() {
   const [activeTab, setActiveTab] = useState('record');
   const [clips, setClips] = useState<Clip[]>([]);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+  const [savingClipId, setSavingClipId] = useState<string | null>(null);
+  const router = useRouter();
 
   const selectedClip = clips.find(c => c.id === selectedClipId);
 
   const handleClipsUpdate = (fn: (prev: Clip[]) => Clip[]) => setClips(fn);
+
+  // Hands a locally-recorded/edited clip off to the cloud clip pipeline so it
+  // persists across reloads and can be trimmed via Cloudinary or added to a
+  // montage project, instead of living only in this tab's React state.
+  const saveToCloud = useCallback(async (clip: Clip) => {
+    setSavingClipId(clip.id);
+    try {
+      const form = new FormData();
+      const safeName = (clip.name || 'clip').replace(/[^a-z0-9-_]+/gi, '-').replace(/^-+|-+$/g, '') || 'clip';
+      form.append('video', new File([clip.blob], `${safeName}.webm`, { type: clip.blob.type || 'video/webm' }));
+      const res = await api.post('/video/clips/upload', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000 });
+      toast.success('Saved to your Clip Library — trim it or add it to a montage.');
+      router.push(`/studio/clips/${res.data.data.id}/trim`);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to save clip to the cloud');
+    } finally {
+      setSavingClipId(null);
+    }
+  }, [router]);
 
   return (
     <div className="h-[calc(100vh-5rem)] flex flex-col gap-0 p-0">
@@ -139,10 +162,10 @@ export default function StudioPage() {
                 <RecorderTab clips={clips} setClips={handleClipsUpdate} setSelectedClipId={setSelectedClipId} setActiveTab={setActiveTab} />
               </TabsContent>
               <TabsContent value="edit" className="h-full m-0 p-0 data-[state=active]:flex flex-col">
-                <EditorTab clip={selectedClip} clips={clips} setClips={handleClipsUpdate} />
+                <EditorTab clip={selectedClip} clips={clips} setClips={handleClipsUpdate} saveToCloud={saveToCloud} savingClipId={savingClipId} />
               </TabsContent>
               <TabsContent value="export" className="h-full m-0 p-0 data-[state=active]:flex flex-col">
-                <ExportTab clip={selectedClip} setClips={handleClipsUpdate} setSelectedClipId={setSelectedClipId} setActiveTab={setActiveTab} />
+                <ExportTab clip={selectedClip} setClips={handleClipsUpdate} setSelectedClipId={setSelectedClipId} setActiveTab={setActiveTab} saveToCloud={saveToCloud} savingClipId={savingClipId} />
               </TabsContent>
             </div>
           </Tabs>
@@ -166,7 +189,7 @@ export default function StudioPage() {
                 {clips.map((clip, idx) => (
                   <motion.div
                     key={clip.id}
-                    className={`relative rounded-lg overflow-hidden border-2 cursor-pointer transition-all animate-scale-in ${
+                    className={`group relative rounded-lg overflow-hidden border-2 cursor-pointer transition-all animate-scale-in ${
                       selectedClipId === clip.id ? 'border-primary' : 'border-border/30 hover:border-border/60'
                     }`}
                     style={{ animationDelay: `${idx * 0.03}s` }}
@@ -178,12 +201,27 @@ export default function StudioPage() {
                       <p className="text-[10px] font-medium truncate">{clip.name}</p>
                       <p className="text-[8px] text-white/70">{formatTime(clip.duration)}</p>
                     </div>
-                    <button
-                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity"
-                      onClick={(e) => { e.stopPropagation(); setClips(p => p.filter(c => c.id !== clip.id)); URL.revokeObjectURL(clip.url); }}
-                    >
-                      <Trash2 className="h-3 w-3 text-red-400" />
-                    </button>
+                    <div className="absolute top-1 right-1 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button
+                        className="w-5 h-5 rounded-full bg-black/60 flex items-center justify-center hover:bg-emerald-500/80"
+                        title="Save to Clip Library (cloud)"
+                        disabled={savingClipId === clip.id}
+                        onClick={(e) => { e.stopPropagation(); saveToCloud(clip); }}
+                      >
+                        {savingClipId === clip.id ? (
+                          <RefreshCw className="h-3 w-3 text-white animate-spin" />
+                        ) : (
+                          <CloudUpload className="h-3 w-3 text-emerald-300" />
+                        )}
+                      </button>
+                      <button
+                        className="w-5 h-5 rounded-full bg-black/60 flex items-center justify-center"
+                        title="Delete"
+                        onClick={(e) => { e.stopPropagation(); setClips(p => p.filter(c => c.id !== clip.id)); URL.revokeObjectURL(clip.url); }}
+                      >
+                        <Trash2 className="h-3 w-3 text-red-400" />
+                      </button>
+                    </div>
                   </motion.div>
                 ))}
               </div>
@@ -670,7 +708,10 @@ function RecorderTab({ clips, setClips, setSelectedClipId, setActiveTab }: {
   );
 }
 
-function EditorTab({ clip, clips, setClips }: { clip: Clip | undefined; clips: Clip[]; setClips: (fn: (prev: Clip[]) => Clip[]) => void }) {
+function EditorTab({ clip, clips, setClips, saveToCloud, savingClipId }: {
+  clip: Clip | undefined; clips: Clip[]; setClips: (fn: (prev: Clip[]) => Clip[]) => void;
+  saveToCloud: (clip: Clip) => void; savingClipId: string | null;
+}) {
   const [trimStart, setTrimStart] = useState(0);
   const [trimEnd, setTrimEnd] = useState(clip?.duration || 0);
   const [currentTime, setCurrentTime] = useState(0);
@@ -898,7 +939,7 @@ function EditorTab({ clip, clips, setClips }: { clip: Clip | undefined; clips: C
             ))}
           </div>
           <Separator orientation="vertical" className="h-4 bg-white/20" />
-          <Button variant="ghost" size="icon" className="h-7 w-7 text-white hover:bg-white/10" onClick={exportTrimmed}>
+          <Button variant="ghost" size="icon" className="h-7 w-7 text-white hover:bg-white/10" onClick={exportTrimmed} title="Download edited clip">
             <Download className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -910,6 +951,11 @@ function EditorTab({ clip, clips, setClips }: { clip: Clip | undefined; clips: C
             onBlur={() => { if (clip) setClips(prev => prev.map(c => c.id === clip.id ? { ...c, name: clipName } : c)); }} />
           <Button variant="outline" size="sm" className="h-7 gap-1 text-[10px]" onClick={splitClip}>
             <Split className="h-3 w-3" /> Split at {formatTime(currentTime)}
+          </Button>
+          <Button variant="gradient" size="sm" className="h-7 gap-1 text-[10px] ml-auto" disabled={savingClipId === clip.id}
+            onClick={() => saveToCloud(clip)}>
+            {savingClipId === clip.id ? <RefreshCw className="h-3 w-3 animate-spin" /> : <FileVideo className="h-3 w-3" />}
+            {savingClipId === clip.id ? 'Saving...' : 'Save to Clip Library'}
           </Button>
         </div>
 
@@ -998,11 +1044,13 @@ function EditorTab({ clip, clips, setClips }: { clip: Clip | undefined; clips: C
   );
 }
 
-function ExportTab({ clip, setClips, setSelectedClipId, setActiveTab }: {
+function ExportTab({ clip, setClips, setSelectedClipId, setActiveTab, saveToCloud, savingClipId }: {
   clip: Clip | undefined;
   setClips?: (fn: (prev: Clip[]) => Clip[]) => void;
   setSelectedClipId?: (id: string) => void;
   setActiveTab?: (tab: string) => void;
+  saveToCloud: (clip: Clip) => void;
+  savingClipId: string | null;
 }) {
   const [quality, setQuality] = useState('1080p');
   const [format, setFormat] = useState('webm');
@@ -1155,8 +1203,9 @@ function ExportTab({ clip, setClips, setSelectedClipId, setActiveTab }: {
             ) : <Download className="h-4 w-4" />}
             {exporting ? 'Exporting...' : `Export as ${format.toUpperCase()}`}
           </Button>
-          <Button variant="outline" size="lg" className="gap-2">
-            <Save className="h-4 w-4" /> Save to Library
+          <Button variant="outline" size="lg" className="gap-2" disabled={savingClipId === clip.id} onClick={() => saveToCloud(clip)}>
+            {savingClipId === clip.id ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+            {savingClipId === clip.id ? 'Saving...' : 'Save to Clip Library'}
           </Button>
         </div>
       </div>

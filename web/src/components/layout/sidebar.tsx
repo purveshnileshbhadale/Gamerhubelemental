@@ -69,7 +69,7 @@ export function Sidebar() {
 
   return (
     <aside aria-label="Control Panel" className="w-16 lg:w-64 shrink-0 transition-all duration-300">
-      <div className="sticky top-20 flex flex-col gap-4 max-h-[calc(100vh-6rem)] overflow-y-auto scrollbar-none pr-1">
+      <div className="sticky top-20 flex flex-col gap-4 max-h-[calc(100vh-6rem)] overflow-y-auto scrollbar-none scroll-region-instant pr-1">
         {/* User Card / Auth Card */}
         <div className="rounded-[26px] bg-card/75 backdrop-blur-2xl border border-white/10 dark:border-white/10 border-slate-200 overflow-hidden shadow-xl relative group">
           <div className="h-14 bg-gradient-to-r from-indigo-600 via-primary to-purple-600 relative overflow-hidden">

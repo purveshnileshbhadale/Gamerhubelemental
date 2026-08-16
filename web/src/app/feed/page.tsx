@@ -179,7 +179,7 @@ export default function FeedPage() {
           )}
         </div>
 
-        <div className="space-y-4 hidden lg:block">
+        <div className="space-y-4 hidden lg:block sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto scrollbar-none scroll-region-instant pr-1">
           {/* Trending Topics */}
           <Card variant="glass" className="border-border/60">
             <CardHeader className="pb-2">

@@ -1,4 +1,4 @@
-import { openai } from '../config/openai';
+import { groq } from '../config/groq';
 import prisma from '../config/database';
 import { AIRecommendation } from '../types';
 import OpenAI from 'openai';
@@ -210,18 +210,18 @@ export class AIService {
     playStyle?: string | null;
     languages?: string[];
   }) {
-    if (!openai) return generateLocalProfileAnalysis(profile);
+    if (!groq) return generateLocalProfileAnalysis(profile);
     try {
-      const completion = await openai.chat.completions.create({ model: 'gpt-4o-mini', messages: [{ role: 'system', content: 'You are a professional esports profile optimizer. Analyze the profile and suggest improvements. Only reference statistics that are actually present; when a stat is missing or unknown, say so instead of assuming a value.' }, { role: 'user', content: `Analyze this gaming profile and suggest improvements:\nUsername: ${profile.username}\nBio: ${profile.bio || 'N/A'}\nMain Games: ${profile.mainGames?.join(', ') || 'N/A'}\nRank: ${profile.rank || 'N/A'}\nRole: ${profile.role || 'N/A'}\nWin Rate: ${profile.winRate ?? 'N/A'}%\nK/D: ${profile.kd ?? 'N/A'}\nPlay Style: ${profile.playStyle || 'N/A'}\nLanguages: ${profile.languages?.join(', ') || 'N/A'}\nProvide: 1. Profile strength score (0-100) 2. Top 3 improvements 3. Suggested bio rewrite` }], max_tokens: 500 });
+      const completion = await groq.chat.completions.create({ model: 'llama-3.3-70b-versatile', messages: [{ role: 'system', content: 'You are a professional esports profile optimizer. Analyze the profile and suggest improvements. Only reference statistics that are actually present; when a stat is missing or unknown, say so instead of assuming a value.' }, { role: 'user', content: `Analyze this gaming profile and suggest improvements:\nUsername: ${profile.username}\nBio: ${profile.bio || 'N/A'}\nMain Games: ${profile.mainGames?.join(', ') || 'N/A'}\nRank: ${profile.rank || 'N/A'}\nRole: ${profile.role || 'N/A'}\nWin Rate: ${profile.winRate ?? 'N/A'}%\nK/D: ${profile.kd ?? 'N/A'}\nPlay Style: ${profile.playStyle || 'N/A'}\nLanguages: ${profile.languages?.join(', ') || 'N/A'}\nProvide: 1. Profile strength score (0-100) 2. Top 3 improvements 3. Suggested bio rewrite` }], max_tokens: 500 });
       return completion.choices[0]?.message?.content || generateLocalProfileAnalysis(profile);
     } catch (error) { logAIError('profile analysis', error); return generateLocalProfileAnalysis(profile); }
   }
 
   async analyzeMatchPerformance(matchData: MatchPerformanceData | null) {
     if (!matchData) return generateLocalMatchAnalysis(null);
-    if (!openai) return generateLocalMatchAnalysis(matchData);
+    if (!groq) return generateLocalMatchAnalysis(matchData);
     try {
-      const completion = await openai.chat.completions.create({ model: 'gpt-4o-mini', messages: [{ role: 'system', content: 'You are an expert esports coach. Analyze match performance and provide actionable feedback.' }, { role: 'user', content: `Analyze this match performance:\nGame: ${matchData.game || 'Competitive'}\nResult: ${matchData.result || 'N/A'}\nKills: ${matchData.kills ?? 'N/A'}\nDeaths: ${matchData.deaths ?? 'N/A'}\nAssists: ${matchData.assists ?? 'N/A'}\nDamage: ${matchData.damage ?? 'N/A'}\nAccuracy: ${matchData.accuracy ?? matchData.avgAccuracy ?? 'N/A'}%\nWin Rate: ${matchData.winRate ?? 'N/A'}%\nK/D: ${matchData.avgKd ?? 'N/A'}\nProvide: 1. Performance rating (0-100) 2. Main strengths 3. Areas for improvement 4. Specific tips` }], max_tokens: 500 });
+      const completion = await groq.chat.completions.create({ model: 'llama-3.3-70b-versatile', messages: [{ role: 'system', content: 'You are an expert esports coach. Analyze match performance and provide actionable feedback.' }, { role: 'user', content: `Analyze this match performance:\nGame: ${matchData.game || 'Competitive'}\nResult: ${matchData.result || 'N/A'}\nKills: ${matchData.kills ?? 'N/A'}\nDeaths: ${matchData.deaths ?? 'N/A'}\nAssists: ${matchData.assists ?? 'N/A'}\nDamage: ${matchData.damage ?? 'N/A'}\nAccuracy: ${matchData.accuracy ?? matchData.avgAccuracy ?? 'N/A'}%\nWin Rate: ${matchData.winRate ?? 'N/A'}%\nK/D: ${matchData.avgKd ?? 'N/A'}\nProvide: 1. Performance rating (0-100) 2. Main strengths 3. Areas for improvement 4. Specific tips` }], max_tokens: 500 });
       return completion.choices[0]?.message?.content || generateLocalMatchAnalysis(matchData);
     } catch (error) { logAIError('match analysis', error); return generateLocalMatchAnalysis(matchData); }
   }
@@ -231,9 +231,9 @@ export class AIService {
     const lower = content.toLowerCase();
     const found = toxicWords.filter(w => lower.includes(w));
     if (found.length > 0) return { toxic: true, score: Math.min(found.length * 0.2, 1), reason: `Contains flagged language: ${found.join(', ')}` };
-    if (!openai) return { toxic: false, score: 0, reason: 'Clean content' };
+    if (!groq) return { toxic: false, score: 0, reason: 'Clean content' };
     try {
-      const completion = await openai.chat.completions.create({ model: 'gpt-4o-mini', messages: [{ role: 'system', content: 'You are a content moderator. Analyze the text for toxicity, harassment, or inappropriate content. Respond with JSON: {"toxic": boolean, "score": 0-1, "reason": "string"}' }, { role: 'user', content }], response_format: { type: 'json_object' }, max_tokens: 200 });
+      const completion = await groq.chat.completions.create({ model: 'llama-3.3-70b-versatile', messages: [{ role: 'system', content: 'You are a content moderator. Analyze the text for toxicity, harassment, or inappropriate content. Respond with JSON: {"toxic": boolean, "score": 0-1, "reason": "string"}' }, { role: 'user', content }], response_format: { type: 'json_object' }, max_tokens: 200 });
       const result = JSON.parse(completion.choices[0]?.message?.content || '{"toxic": false, "score": 0, "reason": "No content"}'); return result;
     } catch (error) { logAIError('toxicity detection', error); return { toxic: false, score: 0, reason: 'Analysis unavailable' }; }
   }
@@ -245,9 +245,9 @@ export class AIService {
     kd?: number | null;
     role?: string | null;
   }) {
-    if (!openai) return generateLocalTrainingPlan(profile);
+    if (!groq) return generateLocalTrainingPlan(profile);
     try {
-      const completion = await openai.chat.completions.create({ model: 'gpt-4o-mini', messages: [{ role: 'system', content: 'You are a professional esports coach. Create a personalized training plan. Only use statistics that are provided; when a value is N/A, do not invent one — give general fundamentals advice for that part.' }, { role: 'user', content: `Create a 7-day training plan for:\nGames: ${profile.mainGames?.join(', ') || 'Various'}\nCurrent Rank: ${profile.rank || 'Unranked'}\nWin Rate: ${profile.winRate ?? 'N/A'}%\nK/D: ${profile.kd ?? 'N/A'}\nRole: ${profile.role || 'Flex'}\nInclude daily drills, practice routines, and improvement goals.` }], max_tokens: 1000 });
+      const completion = await groq.chat.completions.create({ model: 'llama-3.3-70b-versatile', messages: [{ role: 'system', content: 'You are a professional esports coach. Create a personalized training plan. Only use statistics that are provided; when a value is N/A, do not invent one — give general fundamentals advice for that part.' }, { role: 'user', content: `Create a 7-day training plan for:\nGames: ${profile.mainGames?.join(', ') || 'Various'}\nCurrent Rank: ${profile.rank || 'Unranked'}\nWin Rate: ${profile.winRate ?? 'N/A'}%\nK/D: ${profile.kd ?? 'N/A'}\nRole: ${profile.role || 'Flex'}\nInclude daily drills, practice routines, and improvement goals.` }], max_tokens: 1000 });
       return completion.choices[0]?.message?.content || generateLocalTrainingPlan(profile);
     } catch (error) { logAIError('training plan generation', error); return generateLocalTrainingPlan(profile); }
   }
@@ -267,7 +267,7 @@ export class AIService {
       practice: "Structured practice > grinding. Split your session: 15min warmup (aim trainers), 20min mechanics (movement/combat drills), 30min focused ranked, 10min VOD review. Track your progress weekly.",
       default: "Great question! Focus on fundamentals: crosshair placement, movement mechanics, map knowledge, and communication. Consistency in practice matters more than hours played. What specific game or role do you want help with?"
     };
-    if (!openai) {
+    if (!groq) {
       const key = Object.keys(fallbackResponses).find(k => message.toLowerCase().includes(k)) || 'default';
       return fallbackResponses[key];
     }
@@ -278,7 +278,7 @@ Only cite the player's statistics when they are actually available (not N/A). Ne
       const historyMessages: OpenAI.Chat.ChatCompletionMessageParam[] = history.slice(-10).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }));
       const userMessage: OpenAI.Chat.ChatCompletionMessageParam = { role: 'user', content: message };
       const messages = [systemPrompt, ...historyMessages, userMessage];
-      const completion = await openai.chat.completions.create({ model: 'gpt-4o-mini', messages, max_tokens: 500, temperature: 0.7 });
+      const completion = await groq.chat.completions.create({ model: 'llama-3.3-70b-versatile', messages, max_tokens: 500, temperature: 0.7 });
       return completion.choices[0]?.message?.content || fallbackResponses.default;
     } catch (error) {
       logAIError('chat response generation', error);
@@ -377,12 +377,12 @@ Only cite the player's statistics when they are actually available (not N/A). Ne
       profileRole: profile?.role || null,
     };
 
-    if (!openai) {
+    if (!groq) {
       return this.localGameCoaching(data);
     }
     try {
-      const completion = await openai.chat.completions.create({
-        model: 'gpt-4o-mini',
+      const completion = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
         messages: [
           { role: 'system', content: 'You are an expert esports coach. Give concise, actionable coaching using ONLY the real statistics provided. Never invent numbers. If a stat is null, say it is unavailable and give generic fundamentals advice for that part.' },
           { role: 'user', content: `Coaching request for ${data.game} player ${data.inGameName || 'unknown'}:\nRank: ${data.rank || 'N/A'}\nLevel: ${data.level ?? 'N/A'}\nK/D: ${data.kdRatio ?? 'N/A'}\nWin Rate: ${data.winRate ?? 'N/A'}\nTotal Matches: ${data.totalMatches ?? 'N/A'}\nRecent matches: ${data.recentMatches || 'N/A'}\nProfile rank: ${data.profileRank || 'N/A'}\nRole: ${data.profileRole || 'N/A'}\nProvide: 1. Quick assessment 2. Top 3 focus areas 3. One drill for this week.` },
@@ -421,11 +421,11 @@ Only cite the player's statistics when they are actually available (not N/A). Ne
   }
 
   async summarizeNews(articles: { title: string; url?: string; source?: string }[]): Promise<string> {
-    if (!openai || !articles.length) return '';
+    if (!groq || !articles.length) return '';
     try {
       const titles = articles.map((a) => a.title).join('\n');
-      const completion = await openai.chat.completions.create({
-        model: 'gpt-4o-mini',
+      const completion = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
         messages: [
           { role: 'system', content: 'You are a gaming news curator. Summarize the top gaming/esports news stories in 3-4 bullet points. Be concise and exciting.' },
           { role: 'user', content: `Summarize these gaming news headlines:\n${titles}` }

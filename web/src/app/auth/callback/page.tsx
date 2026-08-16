@@ -89,6 +89,15 @@ function AuthCallbackContent() {
                   avatar: userInfo.picture || null,
                   googleId: userInfo.sub,
                 });
+                // Native app flow: this page is running in the in-app browser
+                // tab (see startOAuthLogin), a separate context from the app's
+                // own WebView. Hand the tokens off via the gamerhub:// deep
+                // link instead of logging in here, so MobileOAuthListener can
+                // pick them up inside the app itself.
+                if (hashParams.get('state') === 'mobile') {
+                  window.location.href = `gamerhub://auth-callback#accessToken=${data.data.accessToken}&refreshToken=${data.data.refreshToken}`;
+                  return;
+                }
                 login(data.data.user, data.data.accessToken, data.data.refreshToken);
                 if (isSubscribed) {
                   setStatus('success');

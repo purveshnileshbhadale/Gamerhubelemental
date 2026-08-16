@@ -1,7 +1,7 @@
 import prisma from '../config/database';
 import { Prisma } from '@prisma/client';
 import { v2 as cloudinary } from 'cloudinary';
-import { openai } from '../config/openai';
+import { groq } from '../config/groq';
 import { notificationService } from './notification.service';
 import { NotFoundError, ValidationError, AppError } from '../utils/errors';
 import fs from 'fs';
@@ -316,7 +316,7 @@ export class VideoService {
     if (duration <= 0) throw new AppError('Clip duration is unknown — cannot generate highlights.');
 
     let moments: { start: number; end: number; label: string; reason: string }[];
-    if (openai) {
+    if (groq) {
       moments = await this.askOpenAIForMoments(clip.title, duration);
     } else {
       moments = this.heuristicMoments(duration);
@@ -341,8 +341,8 @@ export class VideoService {
   }
 
   private async askOpenAIForMoments(title: string, duration: number) {
-    const response = await openai!.chat.completions.create({
-      model: 'gpt-4o-mini',
+    const response = await groq!.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       response_format: { type: 'json_object' },
       messages: [
         {

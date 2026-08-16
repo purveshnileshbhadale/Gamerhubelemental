@@ -32,6 +32,7 @@ import {
   LineChart,
   Eye,
   Lightbulb,
+  UserPlus,
 } from 'lucide-react';
 
 interface MatchRow {
@@ -161,6 +162,27 @@ export function AdvancedSettingsTab() {
   const handleComparisonToggle = (value: boolean) => {
     setAllowComparison(value);
     updateComparison.mutate(value);
+  };
+
+  // ── Friends: Add vs Auto-Add ────────────────────────────────────
+  const [autoAcceptFriendRequests, setAutoAcceptFriendRequests] = useState<boolean>(
+    (user as any)?.profile?.autoAcceptFriendRequests ?? false
+  );
+  const updateAutoAccept = useMutation({
+    mutationFn: (value: boolean) => api.put('/profiles', { autoAcceptFriendRequests: value }),
+    onSuccess: (_, value) => {
+      setUser({ ...user, profile: { ...user?.profile, autoAcceptFriendRequests: value } } as any);
+      toast.success(value ? 'Friend requests will be auto-accepted.' : 'Friend requests now require your approval.');
+    },
+    onError: (err: any) => {
+      setAutoAcceptFriendRequests((user as any)?.profile?.autoAcceptFriendRequests ?? false);
+      toast.error(err.response?.data?.message || 'Failed to update friend request setting');
+    },
+  });
+
+  const handleAutoAcceptToggle = (value: boolean) => {
+    setAutoAcceptFriendRequests(value);
+    updateAutoAccept.mutate(value);
   };
 
   // ── Derived data ─────────────────────────────────────────────────
@@ -399,6 +421,36 @@ export function AdvancedSettingsTab() {
               checked={allowComparison}
               onCheckedChange={handleComparisonToggle}
               disabled={updateComparison.isPending}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Friends */}
+      <Card variant="glass">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2">
+            <UserPlus className="h-4 w-4 text-primary" />
+            Friend Requests
+          </CardTitle>
+          <CardDescription className="text-xs">
+            Choose how incoming friend requests are handled.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between p-2 rounded-lg hover:bg-muted/20 transition-colors">
+            <div>
+              <p className="text-sm font-semibold">Auto-Add</p>
+              <p className="text-xs text-muted-foreground">
+                {autoAcceptFriendRequests
+                  ? 'Friend requests are accepted instantly, no approval needed.'
+                  : 'Off — incoming requests wait for you to Add them back.'}
+              </p>
+            </div>
+            <Switch
+              checked={autoAcceptFriendRequests}
+              onCheckedChange={handleAutoAcceptToggle}
+              disabled={updateAutoAccept.isPending}
             />
           </div>
         </CardContent>

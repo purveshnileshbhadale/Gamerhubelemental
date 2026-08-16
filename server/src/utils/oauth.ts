@@ -69,6 +69,7 @@ export async function verifySteamOpenIdResponse(
 export interface OAuthStatePayload {
   action: string;
   userId?: string;
+  mobile?: boolean;
   nonce: string;
   iat: number;
 }

@@ -100,12 +100,15 @@ export class AuthController {
     sendSuccess(res, result, 'Logged in successfully!');
   });
 
-  googleRedirect = asyncHandler(async (_req: Request, res: Response) => {
+  googleRedirect = asyncHandler(async (req: Request, res: Response) => {
     const clientId = process.env.GOOGLE_CLIENT_ID || '1028691049535-cou454qqcspf45t2h0b2lllkqdsus1bi.apps.googleusercontent.com';
 
     // Redirect target is configuration-only. Deriving it from the Origin or
     // Referer header (both attacker-controlled) previously enabled an open
     // redirect that could send users and OAuth tokens to an attacker's domain.
+    // It must also match a URI registered in Google's console exactly (no
+    // query string), so the native-app flag rides in `state` instead, which
+    // Google echoes back unmodified in the token fragment.
     const clientUrl = config.frontendUrl.replace(/\/+$/, '');
     const redirectUri = `${clientUrl}/auth/callback`;
 
@@ -115,6 +118,7 @@ export class AuthController {
     googleAuthUrl.searchParams.append('response_type', 'token id_token');
     googleAuthUrl.searchParams.append('scope', 'openid email profile');
     googleAuthUrl.searchParams.append('nonce', 'gamerhub_google_auth');
+    googleAuthUrl.searchParams.append('state', req.query.mobile === '1' ? 'mobile' : 'web');
 
     res.redirect(googleAuthUrl.toString());
   });
@@ -125,10 +129,12 @@ export class AuthController {
     sendSuccess(res, result, 'Logged in with Google successfully!');
   });
 
-  steamRedirect = asyncHandler(async (_req: Request, res: Response) => {
+  steamRedirect = asyncHandler(async (req: Request, res: Response) => {
     // Callback URL is built from configuration, never from the Host header,
-    // so attackers cannot steer the OpenID flow to their own domain.
-    const returnTo = `${config.apiUrl}/api/auth/steam/callback`;
+    // so attackers cannot steer the OpenID flow to their own domain. Steam
+    // echoes `openid.return_to` back verbatim, so the native-app flag can
+    // safely ride along as a query param on it.
+    const returnTo = `${config.apiUrl}/api/auth/steam/callback${req.query.mobile === '1' ? '?mobile=1' : ''}`;
 
     const openIdUrl = new URL('https://steamcommunity.com/openid/login');
     openIdUrl.searchParams.append('openid.ns', 'http://specs.openid.net/auth/2.0');
@@ -143,14 +149,16 @@ export class AuthController {
 
   steamCallback = asyncHandler(async (req: Request, res: Response) => {
     const clientUrl = config.frontendUrl;
-    const expectedReturnTo = `${config.apiUrl}/api/auth/steam/callback`;
+    const mobile = req.query.mobile === '1';
+    const expectedReturnTo = `${config.apiUrl}/api/auth/steam/callback${mobile ? '?mobile=1' : ''}`;
 
     // The OpenID response must be validated against Steam (check_authentication).
     // Without this, an attacker can forge openid.claimed_id and log in as any
     // Steam user (authentication bypass).
     const responseValid = await verifySteamOpenIdResponse(req.query as SteamOpenIdParams, expectedReturnTo);
+    const errorDest = mobile ? 'gamerhub://auth-callback' : `${clientUrl}/auth/callback`;
     if (!responseValid) {
-      return res.redirect(`${clientUrl}/auth/callback?error=${encodeURIComponent('Steam authentication failed: invalid OpenID response')}`);
+      return res.redirect(`${errorDest}?error=${encodeURIComponent('Steam authentication failed: invalid OpenID response')}`);
     }
 
     const claimedId = (req.query['openid.claimed_id'] as string) || '';
@@ -158,7 +166,7 @@ export class AuthController {
     const steamId = matches ? matches[1] : null;
 
     if (!steamId) {
-      return res.redirect(`${clientUrl}/auth/callback?error=${encodeURIComponent('Invalid Steam ID response')}`);
+      return res.redirect(`${errorDest}?error=${encodeURIComponent('Invalid Steam ID response')}`);
     }
 
     let personaName = `SteamPlayer_${steamId.slice(-4)}`;
@@ -182,10 +190,11 @@ export class AuthController {
     const result = await authService.steamLogin(steamId, personaName, avatarUrl);
     // Tokens go in the URL fragment, never the query string: query parameters
     // leak into server access logs, browser history, and Referer headers.
-    res.redirect(`${clientUrl}/auth/callback#accessToken=${result.accessToken}&refreshToken=${result.refreshToken}`);
+    const dest = mobile ? 'gamerhub://auth-callback' : `${clientUrl}/auth/callback`;
+    res.redirect(`${dest}#accessToken=${result.accessToken}&refreshToken=${result.refreshToken}`);
   });
 
-  discordRedirect = asyncHandler(async (_req: Request, res: Response) => {
+  discordRedirect = asyncHandler(async (req: Request, res: Response) => {
     // Login flow only. Account linking goes through the authenticated
     // POST /auth/discord/link endpoint (see discordLinkInitiate) — the old
     // query-driven `?action=link&userId=` flow let an attacker link their own
@@ -193,9 +202,10 @@ export class AuthController {
     const clientUrl = config.frontendUrl;
     const clientId = config.discord.clientId || process.env.DISCORD_CLIENT_ID;
     const redirectUri = config.discord.redirectUri || `${config.apiUrl}/api/auth/discord/callback`;
+    const mobile = req.query.mobile === '1';
 
-    // Signed state so the callback can trust action/nonce values.
-    const statePayload: OAuthStatePayload = { action: 'login', nonce: crypto.randomBytes(16).toString('hex'), iat: Date.now() };
+    // Signed state so the callback can trust action/nonce/mobile values.
+    const statePayload: OAuthStatePayload = { action: 'login', mobile, nonce: crypto.randomBytes(16).toString('hex'), iat: Date.now() };
     const state = signOAuthState(statePayload, config.jwt.secret);
 
     if (!clientId) {
@@ -210,7 +220,8 @@ export class AuthController {
       };
 
       const result = await authService.discordLogin(mockProfile);
-      return res.redirect(`${clientUrl}/auth/callback#accessToken=${result.accessToken}&refreshToken=${result.refreshToken}`);
+      const dest = mobile ? 'gamerhub://auth-callback' : `${clientUrl}/auth/callback`;
+      return res.redirect(`${dest}#accessToken=${result.accessToken}&refreshToken=${result.refreshToken}`);
     }
 
     const discordAuthUrl = new URL('https://discord.com/api/oauth2/authorize');
@@ -266,25 +277,28 @@ export class AuthController {
     const { code, state, error, error_description } = req.query;
     const clientUrl = config.frontendUrl;
 
-    if (error || !code) {
-      const errorMsg = (error_description as string) || (error as string) || 'Discord authentication was cancelled or failed';
-      return res.redirect(`${clientUrl}/auth/callback?error=${encodeURIComponent(errorMsg)}`);
-    }
-
     // Only trust a state that carries a valid HMAC signature from this server;
     // an unsigned/tampered/expired state is treated as a login (no userId) and
     // can never trigger an account link.
     let action = 'login';
     let userId = '';
+    let mobile = false;
 
     if (state && typeof state === 'string') {
       const verifiedState = verifyOAuthState(state, config.jwt.secret);
       if (verifiedState) {
         action = verifiedState.action || 'login';
         userId = verifiedState.userId || '';
+        mobile = !!verifiedState.mobile;
       } else {
         console.warn('Discord OAuth state failed verification; ignoring it');
       }
+    }
+    const errorDest = mobile ? 'gamerhub://auth-callback' : `${clientUrl}/auth/callback`;
+
+    if (error || !code) {
+      const errorMsg = (error_description as string) || (error as string) || 'Discord authentication was cancelled or failed';
+      return res.redirect(`${errorDest}?error=${encodeURIComponent(errorMsg)}`);
     }
 
     try {
@@ -336,11 +350,12 @@ export class AuthController {
         return res.redirect(`${clientUrl}/profile/settings?linked=discord`);
       } else {
         const result = await authService.discordLogin(profile);
-        return res.redirect(`${clientUrl}/auth/callback#accessToken=${result.accessToken}&refreshToken=${result.refreshToken}`);
+        const dest = mobile ? 'gamerhub://auth-callback' : `${clientUrl}/auth/callback`;
+        return res.redirect(`${dest}#accessToken=${result.accessToken}&refreshToken=${result.refreshToken}`);
       }
     } catch (err: any) {
       console.error('Discord callback error:', err);
-      return res.redirect(`${clientUrl}/auth/callback?error=${encodeURIComponent(err.message || 'Discord authentication failed')}`);
+      return res.redirect(`${errorDest}?error=${encodeURIComponent(err.message || 'Discord authentication failed')}`);
     }
   });
 

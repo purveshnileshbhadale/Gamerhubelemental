@@ -21,6 +21,8 @@ const NOTIFICATION_ICONS: Record<string, any> = {
   LIKE: Heart,
   COMMENT: MessageCircle,
   FOLLOW: UserPlus,
+  FRIEND_REQUEST: UserPlus,
+  FRIEND_ACCEPTED: Check,
   TEAM_INVITE: Trophy,
   TOURNAMENT_START: Calendar,
   TOURNAMENT_RESULT: Trophy,

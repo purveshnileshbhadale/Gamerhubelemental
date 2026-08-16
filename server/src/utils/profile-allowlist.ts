@@ -27,6 +27,7 @@ export const PROFILE_ALLOWED_FIELDS = [
   'role',
   'mainGames',
   'allowComparison',
+  'autoAcceptFriendRequests',
   'twitch',
   'youtube',
   'discord',

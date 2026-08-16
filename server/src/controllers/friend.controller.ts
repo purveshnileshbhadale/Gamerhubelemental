@@ -4,6 +4,13 @@ import prisma from '../config/database';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess, sendError } from '../utils/response';
 import { ConflictError, NotFoundError, ForbiddenError } from '../utils/errors';
+import { notificationService } from '../services/notification.service';
+import { NotificationType } from '@prisma/client';
+
+async function actorDisplayName(userId: string): Promise<string> {
+  const actor = await prisma.user.findUnique({ where: { id: userId }, select: { profile: { select: { username: true, displayName: true } } } });
+  return actor?.profile?.displayName || actor?.profile?.username || 'Someone';
+}
 
 export class FriendController {
   sendRequest = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -20,10 +27,33 @@ export class FriendController {
       },
     });
     if (existing) throw new ConflictError('Friend request already exists');
+
+    const receiver = await prisma.user.findUnique({ where: { id: userId }, select: { profile: { select: { autoAcceptFriendRequests: true } } } });
+    const autoAccept = receiver?.profile?.autoAcceptFriendRequests ?? false;
+
     const request = await prisma.friendRequest.create({
-      data: { senderId: req.user!.userId, receiverId: userId },
+      data: { senderId: req.user!.userId, receiverId: userId, status: autoAccept ? 'ACCEPTED' : 'PENDING' },
     });
-    sendSuccess(res, request, 'Friend request sent', 201);
+
+    if (autoAccept) {
+      await notificationService.create({
+        userId: req.user!.userId,
+        type: NotificationType.FRIEND_ACCEPTED,
+        title: 'Friend request accepted',
+        message: 'Your friend request was auto-accepted!',
+        link: '/friends',
+      });
+    } else {
+      const senderName = await actorDisplayName(req.user!.userId);
+      await notificationService.create({
+        userId,
+        type: NotificationType.FRIEND_REQUEST,
+        title: 'New friend request',
+        message: `${senderName} sent you a friend request`,
+        link: '/friends',
+      });
+    }
+    sendSuccess(res, request, autoAccept ? 'Friend added' : 'Friend request sent', 201);
   });
 
   acceptRequest = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -33,6 +63,14 @@ export class FriendController {
     const updated = await prisma.friendRequest.update({
       where: { id: req.params.id },
       data: { status: 'ACCEPTED' },
+    });
+    const receiverName = await actorDisplayName(req.user!.userId);
+    await notificationService.create({
+      userId: request.senderId,
+      type: NotificationType.FRIEND_ACCEPTED,
+      title: 'Friend request accepted',
+      message: `${receiverName} accepted your friend request`,
+      link: '/friends',
     });
     sendSuccess(res, updated, 'Friend request accepted');
   });

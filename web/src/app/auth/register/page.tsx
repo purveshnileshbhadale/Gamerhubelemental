@@ -9,7 +9,7 @@ import { Loader2, UserPlus, Eye, EyeOff, Check, X } from 'lucide-react';
 import { AuthFormWrapper } from '@/components/auth/auth-form-wrapper';
 import { SocialLogin } from '@/components/auth/social-login';
 import api from '@/lib/api';
-import { API_URL } from '@/lib/constants';
+import { startOAuthLogin } from '@/lib/oauth';
 import { useAuthStore } from '@/store/authStore';
 import toast from 'react-hot-toast';
 import { motion } from 'framer-motion';
@@ -64,17 +64,10 @@ export default function RegisterPage() {
     setSocialLoading(true);
     try {
       // These are OAuth redirects to the external backend, not internal Next.js
-      // navigation — the browser must leave the app, so full navigation is required.
-      if (provider === 'discord') {
-        window.location.href = API_URL + '/auth/discord?action=login';
-        return;
-      }
-      if (provider === 'google') {
-        window.location.href = API_URL + '/auth/google';
-        return;
-      }
-      if (provider === 'steam') {
-        window.location.href = API_URL + '/auth/steam';
+      // navigation — the browser must leave the app (or, on native, open an
+      // in-app browser tab; see startOAuthLogin).
+      if (provider === 'discord' || provider === 'google' || provider === 'steam') {
+        await startOAuthLogin(provider);
         return;
       }
 

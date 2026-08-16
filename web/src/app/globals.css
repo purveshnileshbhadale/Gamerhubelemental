@@ -129,6 +129,19 @@
     background-color: hsl(var(--background));
     color: hsl(var(--foreground));
     transition: background-color 0.3s ease, color 0.3s ease;
+    scroll-behavior: smooth;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html, body { scroll-behavior: auto; }
+  }
+
+  /* Nested scroll containers (sidebar nav, chat panels, dropdown/scroll
+     areas) should stay instant and not bleed their scroll into the page
+     underneath once they hit their own top/bottom edge. */
+  .scroll-region-instant {
+    scroll-behavior: auto;
+    overscroll-behavior: contain;
   }
 
   body {

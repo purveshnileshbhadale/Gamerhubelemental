@@ -796,7 +796,7 @@ function DiscordMessagesPage() {
             )}
           </div>
         </div>
-        <div className="flex-1 min-h-0 overflow-y-auto px-2 py-2">
+        <div className="flex-1 min-h-0 overflow-y-auto scroll-region-instant px-2 py-2">
           {(() => {
             const filteredChats = chats?.filter((chat: any) => {
               if (!chatSearchQuery.trim()) return true;
@@ -1005,7 +1005,7 @@ function DiscordMessagesPage() {
             </div>
 
             {/* Messages list - Fully optimized standard div with native scrolling */}
-            <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-4 bg-grid bg-[length:40px_40px]">
+            <div ref={scrollContainerRef} className="flex-1 overflow-y-auto scroll-region-instant px-4 bg-grid bg-[length:40px_40px]">
               <div className="py-6 space-y-3 max-w-4xl mx-auto">
                 {messagesError ? (
                   <div className="flex flex-col items-center justify-center py-16 px-4 text-center space-y-3 max-w-md mx-auto">
@@ -1499,7 +1499,7 @@ function DiscordMessagesPage() {
               <Users className="h-3.5 w-3.5 text-primary" /> Chat Members
             </h3>
           </div>
-          <div className="flex-1 overflow-y-auto p-2">
+          <div className="flex-1 overflow-y-auto scroll-region-instant p-2">
             <div className="space-y-0.5">
               {(() => {
                 const chat = chats?.find((c: any) => c.id === selectedChat);

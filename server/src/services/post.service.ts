@@ -1,8 +1,14 @@
 import prisma from '../config/database';
-import { PostType } from '@prisma/client';
+import { PostType, NotificationType } from '@prisma/client';
 import { NotFoundError, ForbiddenError } from '../utils/errors';
 import { VIEW_WINDOW_MS } from '../utils/views';
 import { achievementService } from './achievement.service';
+import { notificationService } from './notification.service';
+
+async function actorDisplayName(userId: string): Promise<string> {
+  const actor = await prisma.user.findUnique({ where: { id: userId }, select: { profile: { select: { username: true, displayName: true } } } });
+  return actor?.profile?.displayName || actor?.profile?.username || 'Someone';
+}
 
 export class PostService {
   async create(
@@ -225,11 +231,30 @@ export class PostService {
   async like(postId: string, userId: string) {
     const existing = await prisma.like.findUnique({ where: { userId_postId: { userId, postId } } });
     if (existing) { await prisma.like.delete({ where: { id: existing.id } }); return { liked: false }; }
-    await prisma.like.create({ data: { userId, postId } }); return { liked: true };
+    await prisma.like.create({ data: { userId, postId } });
+
+    const post = await prisma.post.findUnique({ where: { id: postId }, select: { userId: true } });
+    if (post && post.userId !== userId) {
+      const actorName = await actorDisplayName(userId);
+      await notificationService.createWithDedupe(
+        { userId: post.userId, type: NotificationType.LIKE, title: 'New like', message: `${actorName} liked your post`, link: `/post/${postId}` },
+        `post-like:${postId}:${userId}`,
+        5 * 60 * 1000
+      );
+    }
+    return { liked: true };
   }
 
   async getComments(postId: string) { return prisma.comment.findMany({ where: { postId, parentId: null }, include: { user: { select: { id: true, profile: true } }, replies: { include: { user: { select: { id: true, profile: true } } }, orderBy: { createdAt: 'asc' } } }, orderBy: { createdAt: 'desc' } }); }
-  async comment(postId: string, userId: string, content: string) { return prisma.comment.create({ data: { postId, userId, content }, include: { user: { select: { id: true, profile: true } } } }); }
+  async comment(postId: string, userId: string, content: string) {
+    const comment = await prisma.comment.create({ data: { postId, userId, content }, include: { user: { select: { id: true, profile: true } } } });
+    const post = await prisma.post.findUnique({ where: { id: postId }, select: { userId: true } });
+    if (post && post.userId !== userId) {
+      const actorName = comment.user.profile?.displayName || comment.user.profile?.username || 'Someone';
+      await notificationService.create({ userId: post.userId, type: NotificationType.COMMENT, title: 'New comment', message: `${actorName} commented on your post`, link: `/post/${postId}` });
+    }
+    return comment;
+  }
   async getTrending() { const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000); return prisma.hashtag.findMany({ where: { posts: { some: { post: { createdAt: { gte: sevenDaysAgo } } } } }, orderBy: { count: 'desc' }, take: 20 }); }
 }
 

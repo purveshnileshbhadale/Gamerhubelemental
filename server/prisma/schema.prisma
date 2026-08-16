@@ -228,6 +228,7 @@ model Profile {
   aiSummary         String?
   verified          Boolean  @default(false)
   allowComparison   Boolean  @default(true)
+  autoAcceptFriendRequests Boolean @default(false)
   twitch            String?
   youtube           String?
   discord           String?
@@ -1169,6 +1170,7 @@ enum JobStatus {
 
 enum NotificationType {
   FRIEND_REQUEST
+  FRIEND_ACCEPTED
   LIKE
   COMMENT
   FOLLOW

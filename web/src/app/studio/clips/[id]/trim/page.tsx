@@ -34,6 +34,9 @@ export default function TrimPage() {
   const clip = data;
 
   const duration = clip?.durationSec || 0;
+  // Guards the scrubber's percentage math (left/width) against a NaN%
+  // render while Cloudinary hasn't reported a duration yet.
+  const safeDuration = duration > 0 ? duration : 1;
 
   useEffect(() => {
     if (clip?.id && duration > 0) {
@@ -166,11 +169,17 @@ export default function TrimPage() {
           {/* Scrubber */}
           <div
             ref={scrubRef}
-            className="relative h-14 rounded-2xl border border-white/10 bg-black/60 overflow-hidden select-none touch-none cursor-pointer"
+            className={`relative h-14 rounded-2xl border border-white/10 bg-black/60 overflow-hidden select-none touch-none ${duration > 0 ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}
             onPointerMove={onPointerMove}
             onPointerUp={() => setDragging(null)}
             onPointerLeave={() => setDragging(null)}
           >
+            {duration <= 0 ? (
+              <div className="absolute inset-0 flex items-center justify-center gap-2 text-[10px] font-mono text-muted-foreground">
+                <Loader2 className="h-3 w-3 animate-spin" /> Waiting for video duration...
+              </div>
+            ) : (
+            <>
             {/* time grid */}
             <div className="absolute inset-0 flex">
               {Array.from({ length: 12 }).map((_, i) => (
@@ -180,14 +189,14 @@ export default function TrimPage() {
             {/* selected range */}
             <div
               className="absolute top-0 bottom-0 bg-emerald-500/25 border-x-2 border-emerald-400"
-              style={{ left: `${(inPoint / duration) * 100}%`, width: `${((outPoint - inPoint) / duration) * 100}%` }}
+              style={{ left: `${(inPoint / safeDuration) * 100}%`, width: `${((outPoint - inPoint) / safeDuration) * 100}%` }}
             />
             {/* playhead */}
-            <div className="absolute top-0 bottom-0 w-0.5 bg-white z-10" style={{ left: `${(playhead / duration) * 100}%` }} />
+            <div className="absolute top-0 bottom-0 w-0.5 bg-white z-10" style={{ left: `${(playhead / safeDuration) * 100}%` }} />
             {/* IN handle */}
             <div
               className="absolute top-0 bottom-0 w-6 -ml-3 flex items-center justify-center z-20 cursor-ew-resize"
-              style={{ left: `${(inPoint / duration) * 100}%` }}
+              style={{ left: `${(inPoint / safeDuration) * 100}%` }}
               onPointerDown={(e) => onPointerDown(e, 'in')}
             >
               <div className="w-1.5 h-full bg-emerald-400 rounded-full shadow-[0_0_10px_rgba(16,185,129,0.8)]" />
@@ -195,7 +204,7 @@ export default function TrimPage() {
             {/* OUT handle */}
             <div
               className="absolute top-0 bottom-0 w-6 -ml-3 flex items-center justify-center z-20 cursor-ew-resize"
-              style={{ left: `${(outPoint / duration) * 100}%` }}
+              style={{ left: `${(outPoint / safeDuration) * 100}%` }}
               onPointerDown={(e) => onPointerDown(e, 'out')}
             >
               <div className="w-1.5 h-full bg-red-400 rounded-full shadow-[0_0_10px_rgba(239,68,68,0.8)]" />
@@ -203,6 +212,8 @@ export default function TrimPage() {
             {/* labels */}
             <span className="absolute top-1 left-2 text-[9px] font-mono text-emerald-400">{inPoint.toFixed(1)}s</span>
             <span className="absolute top-1 right-2 text-[9px] font-mono text-red-400">{outPoint.toFixed(1)}s</span>
+            </>
+            )}
           </div>
 
           {/* Quick actions */}
@@ -216,7 +227,7 @@ export default function TrimPage() {
               <LinkIcon className="h-3 w-3 rotate-180" /> Set OUT
             </Button>
             <Button size="sm" className="text-[11px] gap-1.5 font-extrabold"
-              onClick={() => trimMut.mutate()} disabled={trimMut.isPending || inPoint >= outPoint - 2}>
+              onClick={() => trimMut.mutate()} disabled={trimMut.isPending || duration <= 0 || inPoint >= outPoint - 2}>
               {trimMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Scissors className="h-3 w-3" />}
               Trim & Process
             </Button>

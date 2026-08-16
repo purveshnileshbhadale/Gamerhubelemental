@@ -10,7 +10,9 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/authStore';
 import { useAuth } from '@/hooks/useAuth';
 import { useAutoHideNav } from '@/hooks/useAutoHideNav';
+import { useScrollRestoration } from '@/hooks/useScrollRestoration';
 import toast from 'react-hot-toast';
+import { motion } from 'framer-motion';
 import { PanelHost } from './panel-host';
 import { useOverlayActive } from '@/store/overlayStore';
 
@@ -26,6 +28,10 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
 
   // Instagram-style auto-hide for the top search bar & bottom nav on scroll.
   const navHidden = useAutoHideNav();
+
+  // Remembers each route's scroll offset and restores it on revisit —
+  // including after a hard reload, which React state can't survive.
+  useScrollRestoration(pathname);
 
   // True while any premium modal/drawer/panel is open — dims, blurs and slightly
   // scales the app behind it so attention focuses on the active content.
@@ -150,7 +156,16 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
             </aside>
           )}
           <main id="main-content" role="main" className="flex-1 min-w-0 max-w-full">
-            {children}
+            {isMessages || isSearch ? children : (
+              <motion.div
+                key={pathname}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25, ease: 'easeOut' }}
+              >
+                {children}
+              </motion.div>
+            )}
           </main>
         </div>
         {!hideFooter && (

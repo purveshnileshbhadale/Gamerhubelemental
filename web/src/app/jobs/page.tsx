@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Briefcase, Search, MapPin, Building2, Clock, DollarSign, Bookmark, Send, Sparkles, Shield, Pencil, Trash2, CalendarClock, XCircle, RotateCcw, FolderOpen } from 'lucide-react';
+import { Briefcase, Search, MapPin, Building2, Clock, DollarSign, Bookmark, Send, Shield, Pencil, Trash2, CalendarClock, XCircle, RotateCcw, FolderOpen } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { RelativeTime } from '@/components/common/relative-time';
@@ -14,51 +14,15 @@ import { motion } from 'framer-motion';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 
-const FEATURED_JOBS = [
-  {
-    id: 'job-1',
-    title: 'Head Coach - Valorant Pro Division',
-    type: 'COACH',
-    game: 'Valorant',
-    location: 'Remote / Los Angeles',
-    salary: '$75,000 - $110,000 / yr',
-    description: 'Leading strategic roster prep, VOD analysis, and matchplay strategy for VCT Americas 2026 circuit.',
-    organization: { name: 'Sentinels Esports', verified: true, avatar: 'https://images.unsplash.com/photo-1542751371-adc38448a05e?w=150&auto=format&fit=crop&q=80' },
-    createdAt: new Date(Date.now() - 86400000 * 2).toISOString()
-  },
-  {
-    id: 'job-2',
-    title: 'Esports Video Producer & Motion Designer',
-    type: 'PRODUCER',
-    game: 'CS2 & Esports',
-    location: 'Berlin, Germany',
-    salary: '€55,000 - €70,000 / yr',
-    description: 'Creating high-energy frag movies, tournament promo teasers, and broadcast graphics overlays.',
-    organization: { name: 'Fnatic Gaming', verified: true, avatar: 'https://images.unsplash.com/photo-1511512578047-dfb367046420?w=150&auto=format&fit=crop&q=80' },
-    createdAt: new Date(Date.now() - 86400000 * 4).toISOString()
-  },
-  {
-    id: 'job-3',
-    title: 'Senior 3D Character Artist',
-    type: 'ARTIST',
-    game: 'Unreal Engine 5',
-    location: 'Remote (Worldwide)',
-    salary: '$90,000 - $130,000 / yr',
-    description: 'Modeling high-poly cybernetic character models, weapons skins, and procedural textures.',
-    organization: { name: 'GamerZ Studio', verified: true, avatar: 'https://images.unsplash.com/photo-1538481199705-c710c4e965fc?w=150&auto=format&fit=crop&q=80' },
-    createdAt: new Date(Date.now() - 86400000 * 1).toISOString()
-  }
-];
-
 export default function JobsPage() {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [gameFilter, setGameFilter] = useState('');
   const [view, setView] = useState<'browse' | 'mine'>('browse');
   
-  const { data: jobsData } = useQuery({ 
-    queryKey: ['jobs', search, typeFilter, gameFilter], 
-    queryFn: () => api.get(`/jobs?search=${search}&type=${typeFilter}&game=${gameFilter}`).then(r => r.data) 
+  const { data: jobsData, isLoading: jobsLoading } = useQuery({
+    queryKey: ['jobs', search, typeFilter, gameFilter],
+    queryFn: () => api.get(`/jobs?search=${search}&type=${typeFilter}&game=${gameFilter}`).then(r => r.data)
   });
   
   const { user } = useAuthStore();
@@ -95,7 +59,7 @@ export default function JobsPage() {
     onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to delete job'),
   });
 
-  const displayJobs = (jobsData?.data && jobsData.data.length > 0) ? jobsData.data : FEATURED_JOBS;
+  const displayJobs = jobsData?.data || [];
 
   return (
     <div className="space-y-6 max-w-full overflow-x-hidden">
@@ -246,7 +210,22 @@ export default function JobsPage() {
       {/* Job Cards (browse view) */}
       {view === 'browse' && (
       <div className="space-y-4">
-        {displayJobs.map((job: any, i: number) => (
+        {jobsLoading ? (
+          Array.from({ length: 3 }).map((_, i) => (
+            <Card key={i} variant="glass" className="rounded-[28px] animate-pulse">
+              <CardContent className="p-6 h-32" />
+            </Card>
+          ))
+        ) : displayJobs.length === 0 ? (
+          <Card variant="glass" className="rounded-[28px]">
+            <CardContent className="p-10 text-center space-y-3">
+              <Briefcase className="h-10 w-10 text-muted-foreground/50 mx-auto" />
+              <p className="text-sm font-semibold text-foreground">No jobs match your search</p>
+              <p className="text-xs text-muted-foreground max-w-sm mx-auto">Try a different search term or clear the filters, or check back soon for new postings.</p>
+            </CardContent>
+          </Card>
+        ) : (
+        displayJobs.map((job: any, i: number) => (
           <motion.div key={job.id} initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
             <Card variant="glass" className="hover:border-emerald-500/50 transition-all rounded-[28px] overflow-hidden group">
               <CardContent className="p-6 space-y-4">
@@ -334,7 +313,8 @@ export default function JobsPage() {
               </CardContent>
             </Card>
           </motion.div>
-        ))}
+        ))
+        )}
       </div>
       )}
     </div>

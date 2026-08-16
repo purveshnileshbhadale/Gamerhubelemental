@@ -43,7 +43,7 @@ export const config = {
     secretKey: process.env.STRIPE_SECRET_KEY || '',
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
   },
-  openai: { apiKey: process.env.OPENAI_API_KEY || '' },
+  groq: { apiKey: process.env.GROQ_API_KEY || '' },
   email: {
     host: process.env.SMTP_HOST || 'smtp.gmail.com',
     port: parseInt(process.env.SMTP_PORT || '587', 10),
